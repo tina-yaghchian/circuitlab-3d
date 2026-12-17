@@ -1,0 +1,74 @@
+// Small building blocks shared by every 3D part.
+import { useContext } from 'react';
+import * as THREE from 'three';
+import { TintContext } from './palette';
+
+type MatProps = {
+  color: string;
+  roughness?: number;
+  metalness?: number;
+  opacity?: number;
+};
+
+// A material that follows the tint: use it instead of <meshStandardMaterial>.
+export function Mat({ color, roughness = 0.6, metalness = 0, opacity = 1 }: MatProps) {
+  const tint = useContext(TintContext);
+  const isTransparent = tint !== null || opacity < 1;
+  return (
+    <meshStandardMaterial
+      color={tint ?? color}
+      roughness={roughness}
+      metalness={tint ? 0 : metalness}
+      transparent={isTransparent}
+      opacity={tint ? 0.55 : opacity}
+    />
+  );
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+type RodProps = {
+  from: [number, number, number];
+  to: [number, number, number];
+  radius: number;
+  color: string;
+  metalness?: number;
+};
+
+// A thin cylinder from one point to another: legs, leads, terminals.
+// A cylinder is built standing upright along y, so we move it to the midpoint
+// and turn "up" towards the direction from -> to.
+export function Rod({ from, to, radius, color, metalness = 0.8 }: RodProps) {
+  const start = new THREE.Vector3(...from);
+  const end = new THREE.Vector3(...to);
+  const direction = end.clone().sub(start);
+  const length = direction.length();
+  const position = start.clone().add(end).multiplyScalar(0.5);
+  const quaternion = new THREE.Quaternion().setFromUnitVectors(UP, direction.normalize());
+
+  return (
+    <mesh position={position} quaternion={quaternion} castShadow>
+      <cylinderGeometry args={[radius, radius, length, 10]} />
+      <Mat color={color} roughness={0.35} metalness={metalness} />
+    </mesh>
+  );
+}
+
+type CableProps = {
+  points: [number, number, number][];
+  color: string;
+  radius?: number;
+};
+
+// A flexible insulated wire that runs smoothly through a list of points.
+// CatmullRomCurve3 draws a smooth curve through the points, and TubeGeometry
+// wraps a tube around that curve.
+export function Cable({ points, color, radius = 0.22 }: CableProps) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+  return (
+    <mesh castShadow>
+      <tubeGeometry args={[curve, 48, radius, 8, false]} />
+      <Mat color={color} roughness={0.5} />
+    </mesh>
+  );
+}

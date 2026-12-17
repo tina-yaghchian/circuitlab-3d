@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import type { ThreeEvent } from '@react-three/fiber';
-import { connectedHoles, nearestHole } from '../model/breadboard';
 import type { Breadboard } from '../model/breadboard';
 import { BOARD } from './boardSize';
 import { createBoardTexture } from './boardTexture';
@@ -9,7 +7,7 @@ import { createBoardTexture } from './boardTexture';
 type Props = {
   board: Breadboard;
   hoveredHoleId: string | null;
-  onHoverHole: (holeId: string | null) => void;
+  connectedHoleIds: string[];
 };
 
 const PLASTIC = '#eceae4';
@@ -17,7 +15,7 @@ const HOLE_COLOR = new THREE.Color('#25282e');
 const CONNECTED_COLOR = new THREE.Color('#2bb3a6');
 const HOVERED_COLOR = new THREE.Color('#e8fffb');
 
-export function Breadboard3D({ board, hoveredHoleId, onHoverHole }: Props) {
+export function Breadboard3D({ board, hoveredHoleId, connectedHoleIds }: Props) {
   const holesRef = useRef<THREE.InstancedMesh>(null);
   const texture = useMemo(() => createBoardTexture(), []);
 
@@ -39,7 +37,7 @@ export function Breadboard3D({ board, hoveredHoleId, onHoverHole }: Props) {
   // the hovered hole is bright, the holes connected to it are teal, the rest are dark.
   useEffect(() => {
     const mesh = holesRef.current!;
-    const connected = new Set(hoveredHoleId ? connectedHoles(board, hoveredHoleId) : []);
+    const connected = new Set(connectedHoleIds);
     board.holes.forEach((hole, i) => {
       let color = HOLE_COLOR;
       if (hole.id === hoveredHoleId) color = HOVERED_COLOR;
@@ -47,26 +45,13 @@ export function Breadboard3D({ board, hoveredHoleId, onHoverHole }: Props) {
       mesh.setColorAt(i, color);
     });
     mesh.instanceColor!.needsUpdate = true;
-  }, [board, hoveredHoleId]);
-
-  // The pointer position arrives in world coordinates. The board group is shifted
-  // so the board is centered on the origin, so we shift the point back.
-  const handlePointerMove = (event: ThreeEvent<PointerEvent>) => {
-    event.stopPropagation();
-    const x = event.point.x + BOARD.centerX;
-    const z = event.point.z + BOARD.centerZ;
-    onHoverHole(nearestHole(board, x, z)?.id ?? null);
-  };
+  }, [board, hoveredHoleId, connectedHoleIds]);
 
   const topHalfDepth = BOARD.channelMinZ - BOARD.minZ;
   const bottomHalfDepth = BOARD.maxZ - BOARD.channelMaxZ;
 
   return (
-    <group
-      position={[-BOARD.centerX, 0, -BOARD.centerZ]}
-      onPointerMove={handlePointerMove}
-      onPointerLeave={() => onHoverHole(null)}
-    >
+    <group position={[-BOARD.centerX, 0, -BOARD.centerZ]}>
       {/* Body: the lower part of the board, which is also the floor of the center channel */}
       <mesh
         position={[BOARD.centerX, -BOARD.topHeight - BOARD.bodyHeight / 2, BOARD.centerZ]}

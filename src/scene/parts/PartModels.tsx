@@ -1,0 +1,143 @@
+// The 3D models of the parts, in pitch units. Every model is drawn with its
+// first leg at 0, 0, 0 and points along +x, exactly like the pin offsets in
+// components.ts. The board surface is at y = 0, so legs go down to y = -0.5,
+// into the holes.
+import { BATTERY_BODY, resistorBands } from '../../model/components';
+import type { ComponentKind } from '../../model/components';
+import { BAND_HEX } from './palette';
+import { Cable, Mat, Rod } from './shapes';
+
+const LEG = '#c8ccd2';
+const LEG_RADIUS = 0.12; // a 0.6 mm wire
+
+export function Resistor3D({ ohms }: { ohms: number }) {
+  const bands = resistorBands(ohms);
+  const bandX = [1.25, 1.6, 1.95, 2.7]; // the tolerance band sits apart from the others
+  return (
+    <group>
+      {/* Legs: down into both holes, and across to the body */}
+      <Rod from={[0, -0.5, 0]} to={[0, 1, 0]} radius={LEG_RADIUS} color={LEG} />
+      <Rod from={[0, 1, 0]} to={[4, 1, 0]} radius={LEG_RADIUS} color={LEG} />
+      <Rod from={[4, 1, 0]} to={[4, -0.5, 0]} radius={LEG_RADIUS} color={LEG} />
+
+      {/* Body: a capsule lying along x, 2.5 pitches long */}
+      <mesh position={[2, 1, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+        <capsuleGeometry args={[0.45, 1.6, 6, 16]} />
+        <Mat color="#d8c29d" roughness={0.7} />
+      </mesh>
+
+      {/* Color bands: thin rings slightly wider than the body */}
+      {bands.map((band, i) => (
+        <mesh key={i} position={[bandX[i], 1, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.47, 0.47, 0.18, 16]} />
+          <Mat color={BAND_HEX[band]} roughness={0.6} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+export function Led3D() {
+  return (
+    <group>
+      <Rod from={[0, -0.5, 0]} to={[0, 1.2, 0]} radius={LEG_RADIUS} color={LEG} />
+      <Rod from={[1, -0.5, 0]} to={[1, 1.2, 0]} radius={LEG_RADIUS} color={LEG} />
+
+      {/* The rim at the bottom of a 5 mm LED */}
+      <mesh position={[0.5, 1.35, 0]} castShadow>
+        <cylinderGeometry args={[1.15, 1.15, 0.3, 24]} />
+        <Mat color="#e0302a" roughness={0.2} opacity={0.85} />
+      </mesh>
+      {/* The body and its round top (the upper half of a sphere) */}
+      <mesh position={[0.5, 2.55, 0]} castShadow>
+        <cylinderGeometry args={[1, 1, 2.1, 24]} />
+        <Mat color="#e0302a" roughness={0.2} opacity={0.85} />
+      </mesh>
+      <mesh position={[0.5, 3.6, 0]} castShadow>
+        <sphereGeometry args={[1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+        <Mat color="#e0302a" roughness={0.2} opacity={0.85} />
+      </mesh>
+    </group>
+  );
+}
+
+export function Capacitor3D() {
+  return (
+    <group>
+      <Rod from={[0, -0.5, 0]} to={[0, 0.6, 0]} radius={LEG_RADIUS} color={LEG} />
+      <Rod from={[1, -0.5, 0]} to={[1, 0.6, 0]} radius={LEG_RADIUS} color={LEG} />
+
+      {/* The can: 6.3 mm wide, 11 mm tall */}
+      <mesh position={[0.5, 2.75, 0]} castShadow>
+        <cylinderGeometry args={[1.25, 1.25, 4.3, 32]} />
+        <Mat color="#1f3d6b" roughness={0.45} />
+      </mesh>
+      {/* The aluminium top */}
+      <mesh position={[0.5, 4.91, 0]}>
+        <cylinderGeometry args={[1.18, 1.18, 0.02, 32]} />
+        <Mat color="#b9bec6" roughness={0.3} metalness={0.8} />
+      </mesh>
+      {/* The light stripe marks the - leg, which is on the +x side.
+          thetaStart and thetaLength draw only a slice of the cylinder's side. */}
+      <mesh position={[0.5, 2.75, 0]}>
+        <cylinderGeometry args={[1.27, 1.27, 4.3, 16, 1, true, Math.PI / 2 - 0.5, 1]} />
+        <Mat color="#c9ced6" roughness={0.5} />
+      </mesh>
+    </group>
+  );
+}
+
+// The battery lies flat on the desk (y = -3) beside the board, with its two
+// snap terminals facing the board. Its size comes from BATTERY_BODY.
+export function Battery3D() {
+  const { minDx, maxDx, minDz, maxDz } = BATTERY_BODY;
+  const width = maxDx - minDx;
+  const capLength = 2;
+  const caseLength = maxDz - minDz - capLength;
+  const height = 6.9;
+  const centerY = -3 + height / 2;
+  const plus: [number, number, number] = [-1.3, 1.6, maxDz + 0.8];
+  const minus: [number, number, number] = [1.3, 1.6, maxDz + 0.8];
+
+  return (
+    <group>
+      {/* The case */}
+      <mesh position={[0, centerY, minDz + caseLength / 2]} castShadow receiveShadow>
+        <boxGeometry args={[width, height, caseLength]} />
+        <Mat color="#26292e" roughness={0.55} />
+      </mesh>
+      {/* The metal end with the terminals */}
+      <mesh position={[0, centerY, maxDz - capLength / 2]} castShadow>
+        <boxGeometry args={[width, height, capLength]} />
+        <Mat color="#9aa0a8" roughness={0.35} metalness={0.7} />
+      </mesh>
+      {/* The two snap terminals */}
+      <Rod from={[plus[0], plus[1], maxDz]} to={plus} radius={0.45} color="#c0c4ca" />
+      <Rod from={[minus[0], minus[1], maxDz]} to={minus} radius={0.6} color="#c0c4ca" />
+
+      {/* The leads: red from + to the first pin, black from - to the second pin */}
+      <Cable
+        color="#d12f2f"
+        points={[plus, [plus[0] * 0.5, 2.2, -1.2], [0, 1.4, 0], [0, -0.5, 0]]}
+      />
+      <Cable
+        color="#1d1f23"
+        points={[minus, [minus[0] * 0.5, 2.6, -0.6], [0, 1.6, 1], [0, -0.5, 1]]}
+      />
+    </group>
+  );
+}
+
+// Picks the right model for a part.
+export function PartModel({ kind, value }: { kind: ComponentKind; value: number | null }) {
+  switch (kind) {
+    case 'resistor':
+      return <Resistor3D ohms={value ?? 220} />;
+    case 'led':
+      return <Led3D />;
+    case 'capacitor':
+      return <Capacitor3D />;
+    case 'battery':
+      return <Battery3D />;
+  }
+}

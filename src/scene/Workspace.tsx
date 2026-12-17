@@ -1,17 +1,15 @@
+import type { ReactNode } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { ContactShadows, Grid, OrbitControls } from '@react-three/drei';
-import type { Breadboard } from '../model/breadboard';
-import { Breadboard3D } from './Breadboard3D';
 
 type Props = {
-  board: Breadboard;
-  hoveredHoleId: string | null;
-  onHoverHole: (holeId: string | null) => void;
+  children: ReactNode; // the breadboard and the circuit, drawn by App
+  cameraEnabled: boolean; // false while dragging a part, so the camera stays still
 };
 
-export function Workspace({ board, hoveredHoleId, onHoverHole }: Props) {
+export function Workspace({ children, cameraEnabled }: Props) {
   return (
-    <Canvas shadows="percentage" camera={{ position: [0, 58, 66], fov: 40, near: 0.5, far: 1000 }}>
+    <Canvas shadows="percentage" camera={{ position: [0, 70, 76], fov: 40, near: 0.5, far: 1000 }}>
       {/* Background color of the 3D scene */}
       <color attach="background" args={['#0f1216']} />
 
@@ -24,11 +22,11 @@ export function Workspace({ board, hoveredHoleId, onHoverHole }: Props) {
         shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-45}
         shadow-camera-right={45}
-        shadow-camera-top={25}
-        shadow-camera-bottom={-25}
+        shadow-camera-top={35}
+        shadow-camera-bottom={-35}
       />
 
-      <Breadboard3D board={board} hoveredHoleId={hoveredHoleId} onHoverHole={onHoverHole} />
+      {children}
 
       {/* A soft shadow under the board, and a technical grid on the "desk" */}
       <ContactShadows position={[0, -3.01, 0]} scale={120} blur={2.5} opacity={0.6} far={10} />
@@ -45,6 +43,7 @@ export function Workspace({ board, hoveredHoleId, onHoverHole }: Props) {
       {/* Mouse / trackpad camera controls: rotate, zoom, pan */}
       <OrbitControls
         makeDefault
+        enabled={cameraEnabled}
         enableDamping
         minDistance={12}
         maxDistance={160}

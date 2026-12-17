@@ -1,53 +1,306 @@
-import { useMemo, useState } from 'react';
-import { connectedHoles, createBreadboard } from './model/breadboard';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createBreadboard, nearestHole } from './model/breadboard';
+import type { Circuit, PlacedComponent, Wire, WireColor } from './model/circuit';
+import {
+  addComponent,
+  addWire,
+  canPlace,
+  EMPTY_CIRCUIT,
+  moveComponent,
+  nextRotation,
+  occupiedHoles,
+  removeItem,
+  rotateComponent,
+  setComponentValue,
+  setWireColor,
+} from './model/circuit';
+import type { ComponentKind, Rotation } from './model/components';
+import { COMPONENT_DEFS, rotateOffset } from './model/components';
+import { buildNetlist, connectedHolesInCircuit } from './model/netlist';
+import { Breadboard3D } from './scene/Breadboard3D';
+import type { GhostPart, GhostWire } from './scene/CircuitLayer';
+import { CircuitLayer } from './scene/CircuitLayer';
+import type { Cell } from './scene/PointerPlane';
+import { PointerPlane } from './scene/PointerPlane';
 import { Workspace } from './scene/Workspace';
+import { NetlistPanel } from './ui/NetlistPanel';
+import { PartsPanel } from './ui/PartsPanel';
+import { SelectionPanel } from './ui/SelectionPanel';
+
+// A part that is being dragged: either a new one from the parts panel (movingId null)
+// or one that is already on the board (movingId is its id).
+// offsetX and offsetZ are the distance from the pointer to the part's first leg,
+// so a part does not jump when you grab it by its middle.
+type Drag = {
+  kind: ComponentKind;
+  value: number | null;
+  rotation: Rotation;
+  movingId: string | null;
+  offsetX: number;
+  offsetZ: number;
+};
 
 export default function App() {
-  // Build the breadboard model once, when the app starts.
   const board = useMemo(() => createBreadboard(), []);
-  const [hoveredHoleId, setHoveredHoleId] = useState<string | null>(null);
+  const [circuit, setCircuit] = useState<Circuit>(EMPTY_CIRCUIT);
+  const [pointer, setPointer] = useState<Cell | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [wireMode, setWireMode] = useState(false);
+  const [wireStart, setWireStart] = useState<string | null>(null);
+  const [newWireColor, setNewWireColor] = useState<WireColor>('red');
 
+  // Values worked out from the state. useMemo recalculates the slower ones
+  // only when their inputs change.
+  const hoveredHoleId = pointer ? (nearestHole(board, pointer.x, pointer.z)?.id ?? null) : null;
+  const nets = useMemo(() => buildNetlist(board, circuit), [board, circuit]);
+  const connected = useMemo(
+    () => (hoveredHoleId ? connectedHolesInCircuit(board, circuit, hoveredHoleId) : []),
+    [board, circuit, hoveredHoleId],
+  );
   const hovered = hoveredHoleId ? board.holeById.get(hoveredHoleId) : undefined;
-  const connected = hoveredHoleId ? connectedHoles(board, hoveredHoleId) : [];
+
+  // Where would the dragged part's first leg go, with the pointer at this cell?
+  const dropTarget = (cell: Cell | null) => {
+    if (!drag || !cell) return null;
+    return { x: cell.x + drag.offsetX, z: cell.z + drag.offsetZ };
+  };
+
+  // The green or red preview of the dragged part.
+  let ghostPart: GhostPart | null = null;
+  const target = dropTarget(pointer);
+  if (drag && target) {
+    const firstHole = nearestHole(board, target.x, target.z);
+    const valid =
+      firstHole !== undefined &&
+      canPlace(board, circuit, drag.kind, firstHole.id, drag.rotation, drag.movingId ?? undefined);
+    ghostPart = { kind: drag.kind, value: drag.value, rotation: drag.rotation, x: target.x, z: target.z, valid };
+  }
+
+  // The preview of the wire being drawn, from its first hole to the hovered hole.
+  let ghostWire: GhostWire | null = null;
+  const startHole = wireStart ? board.holeById.get(wireStart) : undefined;
+  if (startHole && hovered) {
+    const valid = hovered.id !== startHole.id && !occupiedHoles(board, circuit).has(hovered.id);
+    ghostWire = { from: startHole, to: hovered, color: newWireColor, valid };
+  }
+
+  // --- Following the pointer ---
+
+  // Only store a new cell when the pointer moves to a different cell. Returning the
+  // previous value tells React nothing changed, so it skips re-rendering.
+  const handlePointerMove = (cell: Cell | null) => {
+    setPointer((previous) => {
+      if (previous && cell && previous.x === cell.x && previous.z === cell.z) return previous;
+      return cell;
+    });
+  };
+
+  // --- Starting a drag ---
+
+  const startNewPart = (kind: ComponentKind) => {
+    setWireMode(false);
+    setWireStart(null);
+    setDrag({ kind, value: COMPONENT_DEFS[kind].defaultValue, rotation: 0, movingId: null, offsetX: 0, offsetZ: 0 });
+  };
+
+  // useCallback keeps the same function between renders, so the memo() parts in
+  // CircuitLayer do not re-render on every pointer move. It only changes when wireMode changes.
+  const handlePressComponent = useCallback(
+    (component: PlacedComponent, grabX: number, grabZ: number) => {
+      if (wireMode) return;
+      const first = board.holeById.get(component.holeId)!;
+      setSelectedId(component.id);
+      setDrag({
+        kind: component.kind,
+        value: component.value,
+        rotation: component.rotation,
+        movingId: component.id,
+        offsetX: first.x - grabX,
+        offsetZ: first.z - grabZ,
+      });
+    },
+    [board, wireMode],
+  );
+
+  const handlePressWire = useCallback(
+    (wire: Wire) => {
+      if (!wireMode) setSelectedId(wire.id);
+    },
+    [wireMode],
+  );
+
+  // --- Finishing a drag: the pointer is released over the board ---
+
+  const handleRelease = (cell: Cell) => {
+    if (!drag) return;
+    const spot = dropTarget(cell);
+    const firstHole = spot ? nearestHole(board, spot.x, spot.z) : undefined;
+    if (firstHole) {
+      if (drag.movingId) {
+        setCircuit(moveComponent(board, circuit, drag.movingId, firstHole.id, drag.rotation));
+      } else {
+        const next = addComponent(board, circuit, drag.kind, firstHole.id, drag.rotation);
+        setCircuit(next);
+        // addComponent returns the same circuit when the spot is not allowed
+        if (next !== circuit) setSelectedId(next.components[next.components.length - 1].id);
+      }
+    }
+    setDrag(null);
+  };
+
+  // A release anywhere else (over a panel, or off the board) cancels the drag.
+  useEffect(() => {
+    const cancel = () => setDrag(null);
+    window.addEventListener('pointerup', cancel);
+    return () => window.removeEventListener('pointerup', cancel);
+  }, []);
+
+  // --- Clicking the board or the desk ---
+  // In wire mode a click picks the first hole, then the second, even if a part
+  // stands in front of the hole. Otherwise a click on empty space clears the selection.
+
+  const handleClick = (cell: Cell, nothingInFront: boolean) => {
+    if (!wireMode) {
+      if (nothingInFront) setSelectedId(null);
+      return;
+    }
+    const holeId = nearestHole(board, cell.x, cell.z)?.id;
+    if (!holeId) return;
+    if (!wireStart) {
+      if (!occupiedHoles(board, circuit).has(holeId)) setWireStart(holeId);
+      return;
+    }
+    const next = addWire(board, circuit, wireStart, holeId, newWireColor);
+    if (next !== circuit) {
+      setCircuit(next);
+      setWireStart(null);
+    }
+  };
+
+  const toggleWireMode = () => {
+    setWireMode(!wireMode);
+    setWireStart(null);
+    setSelectedId(null);
+  };
+
+  // --- Changing the selected item ---
+
+  const rotateSelected = () => {
+    if (selectedId) setCircuit(rotateComponent(board, circuit, selectedId));
+  };
+
+  const deleteSelected = () => {
+    if (!selectedId) return;
+    setCircuit(removeItem(circuit, selectedId));
+    setSelectedId(null);
+  };
+
+  // --- Keyboard shortcuts ---
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      // Typing in a dropdown should not rotate or delete anything.
+      if (event.target instanceof HTMLSelectElement) return;
+
+      if (event.key === 'r' || event.key === 'R') {
+        if (drag) {
+          // Turn the dragged part around the pointer: the offset turns with it.
+          const offset = rotateOffset(drag.offsetX, drag.offsetZ, 1);
+          setDrag({ ...drag, rotation: nextRotation(drag.rotation), offsetX: offset.dx, offsetZ: offset.dz });
+        } else {
+          rotateSelected();
+        }
+      } else if (event.key === 'Delete' || event.key === 'Backspace') {
+        deleteSelected();
+      } else if (event.key === 'Escape') {
+        setDrag(null);
+        if (wireStart) setWireStart(null);
+        else if (wireMode) setWireMode(false);
+        else setSelectedId(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  });
 
   return (
     <div className="app">
       <header className="toolbar">
         <h1>CircuitLab 3D</h1>
-        <span className="subtitle">Breadboard workspace</span>
+        <span className="subtitle">
+          {circuit.components.length} parts, {circuit.wires.length} wires
+        </span>
       </header>
 
-      <main className="viewport">
-        <Workspace board={board} hoveredHoleId={hoveredHoleId} onHoverHole={setHoveredHoleId} />
+      <PartsPanel
+        wireMode={wireMode}
+        wireColor={newWireColor}
+        onStartDrag={startNewPart}
+        onToggleWireMode={toggleWireMode}
+        onWireColorChange={setNewWireColor}
+      />
+
+      <main className={drag ? 'viewport dragging' : 'viewport'}>
+        <Workspace cameraEnabled={drag === null}>
+          <Breadboard3D board={board} hoveredHoleId={hoveredHoleId} connectedHoleIds={connected} />
+          <PointerPlane onMove={handlePointerMove} onRelease={handleRelease} onClick={handleClick} />
+          <CircuitLayer
+            board={board}
+            circuit={circuit}
+            selectedId={selectedId}
+            ghostPart={ghostPart}
+            ghostWire={ghostWire}
+            onPressComponent={handlePressComponent}
+            onPressWire={handlePressWire}
+          />
+        </Workspace>
       </main>
 
       <aside className="panel">
-        <h2>Hole inspector</h2>
-        {hovered ? (
-          <dl>
-            <dt>Hole</dt>
-            <dd>{hovered.id}</dd>
-            <dt>Type</dt>
-            <dd>{hovered.kind === 'rail' ? 'Power rail' : 'Terminal strip'}</dd>
-            <dt>Net</dt>
-            <dd>{hovered.netId}</dd>
-            <dt>Connected holes ({connected.length})</dt>
-            <dd className="hole-list">
-              {connected.map((id) => (
-                <span key={id}>{id}</span>
-              ))}
-            </dd>
-          </dl>
-        ) : (
-          <p className="hint">Point at a hole to see which holes it is connected to.</p>
-        )}
+        <SelectionPanel
+          board={board}
+          circuit={circuit}
+          selectedId={selectedId}
+          onRotate={rotateSelected}
+          onDelete={deleteSelected}
+          onValueChange={(value) => selectedId && setCircuit(setComponentValue(circuit, selectedId, value))}
+          onWireColorChange={(color) => selectedId && setCircuit(setWireColor(circuit, selectedId, color))}
+        />
 
-        <h2>Controls</h2>
-        <ul className="controls">
-          <li>Rotate: click and drag</li>
-          <li>Zoom: scroll, or pinch on a trackpad</li>
-          <li>Pan: hold Shift and drag, or right-drag with a mouse</li>
-        </ul>
+        <NetlistPanel nets={nets} />
+
+        <section>
+          <h2>Hole</h2>
+          {hovered ? (
+            <dl>
+              <dt>Hole</dt>
+              <dd>{hovered.id}</dd>
+              <dt>Breadboard net</dt>
+              <dd>{hovered.netId}</dd>
+              <dt>Connected holes, including wires ({connected.length})</dt>
+              <dd className="hole-list">
+                {connected.map((id) => (
+                  <span key={id}>{id}</span>
+                ))}
+              </dd>
+            </dl>
+          ) : (
+            <p className="hint">Point at a hole to see which holes it is connected to.</p>
+          )}
+        </section>
+
+        <section>
+          <h2>Controls</h2>
+          <ul className="controls">
+            <li>Rotate view: click and drag</li>
+            <li>Zoom: scroll, or pinch on a trackpad</li>
+            <li>Pan: hold Shift and drag, or right-drag with a mouse</li>
+            <li>R: rotate the dragged or selected part</li>
+            <li>Delete or Backspace: delete the selection</li>
+            <li>Esc: cancel</li>
+          </ul>
+        </section>
       </aside>
     </div>
   );
