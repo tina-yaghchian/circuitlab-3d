@@ -23,7 +23,7 @@ body,
 
 .app {
   display: grid;
-  grid-template-columns: 240px 1fr 300px;
+  grid-template-columns: 240px 1fr 330px;
   grid-template-rows: 48px 1fr;
   height: 100%;
 }
@@ -218,4 +218,110 @@ body,
 
 .dim {
   color: var(--text-dim);
+}
+
+
+/* Milestone 3 */
+
+.sim-controls {
+  margin-left: auto; /* pushes the controls to the right end of the toolbar */
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sim-status {
+  margin-right: 8px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.sim-status.on {
+  color: var(--accent);
+}
+
+.sim-controls button {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 5px 14px;
+  cursor: pointer;
+}
+
+.sim-controls button.run {
+  color: #0f1216;
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.sim-controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.readings {
+  width: 100%;
+  margin-bottom: 12px;
+  border-collapse: collapse;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12px;
+}
+
+.readings th,
+.readings td {
+  text-align: right;
+  padding: 4px 0 4px 6px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.readings thead th {
+  color: var(--text-dim);
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-weight: 400;
+}
+
+.readings tbody th {
+  text-align: left;
+  padding-left: 0;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.readings tr.selected td,
+.readings tr.selected th {
+  background: #12201f;
+}
+
+.net-voltage {
+  text-align: right;
+  white-space: nowrap;
+  color: var(--accent);
+}
+
+.sim-error {
+  margin: 0 0 24px;
+  padding: 8px 10px;
+  border-left: 3px solid #e5484d;
+  background: #2a1517;
+  color: #f2b8ba;
+}
+
+.warnings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.warnings li {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-left: 3px solid #e8a33d;
+  background: #2a2214;
+  color: #f0d4a6;
 }

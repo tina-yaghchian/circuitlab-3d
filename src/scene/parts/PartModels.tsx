@@ -37,7 +37,11 @@ export function Resistor3D({ ohms }: { ohms: number }) {
   );
 }
 
-export function Led3D() {
+// glow is how brightly the LED shines: 0 is off, 1 is full brightness (20 mA).
+export function Led3D({ glow }: { glow: number }) {
+  // A lit LED gives off its own red light. Even a dim LED is clearly on,
+  // so the intensity starts at 0.3 rather than at 0.
+  const emissiveIntensity = glow > 0 ? 0.3 + 0.7 * glow : 0;
   return (
     <group>
       <Rod from={[0, -0.5, 0]} to={[0, 1.2, 0]} radius={LEG_RADIUS} color={LEG} />
@@ -46,16 +50,16 @@ export function Led3D() {
       {/* The rim at the bottom of a 5 mm LED */}
       <mesh position={[0.5, 1.35, 0]} castShadow>
         <cylinderGeometry args={[1.15, 1.15, 0.3, 24]} />
-        <Mat color="#e0302a" roughness={0.2} opacity={0.85} />
+        <Mat color="#e0302a" roughness={0.2} opacity={0.85} emissive="#ff1500" emissiveIntensity={emissiveIntensity} />
       </mesh>
       {/* The body and its round top (the upper half of a sphere) */}
       <mesh position={[0.5, 2.55, 0]} castShadow>
         <cylinderGeometry args={[1, 1, 2.1, 24]} />
-        <Mat color="#e0302a" roughness={0.2} opacity={0.85} />
+        <Mat color="#e0302a" roughness={0.2} opacity={0.85} emissive="#ff1500" emissiveIntensity={emissiveIntensity} />
       </mesh>
       <mesh position={[0.5, 3.6, 0]} castShadow>
         <sphereGeometry args={[1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
-        <Mat color="#e0302a" roughness={0.2} opacity={0.85} />
+        <Mat color="#e0302a" roughness={0.2} opacity={0.85} emissive="#ff1500" emissiveIntensity={emissiveIntensity} />
       </mesh>
     </group>
   );
@@ -128,13 +132,13 @@ export function Battery3D() {
   );
 }
 
-// Picks the right model for a part.
-export function PartModel({ kind, value }: { kind: ComponentKind; value: number | null }) {
+// Picks the right model for a part. glow is only used by the LED.
+export function PartModel({ kind, value, glow = 0 }: { kind: ComponentKind; value: number | null; glow?: number }) {
   switch (kind) {
     case 'resistor':
       return <Resistor3D ohms={value ?? 220} />;
     case 'led':
-      return <Led3D />;
+      return <Led3D glow={glow} />;
     case 'capacitor':
       return <Capacitor3D />;
     case 'battery':

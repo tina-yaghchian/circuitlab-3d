@@ -17,6 +17,7 @@ import {
 import type { ComponentKind, Rotation } from './model/components';
 import { COMPONENT_DEFS, rotateOffset } from './model/components';
 import { buildNetlist, connectedHolesInCircuit } from './model/netlist';
+import { LED_MAX_CURRENT, simulate } from './model/simulate';
 import { Breadboard3D } from './scene/Breadboard3D';
 import type { GhostPart, GhostWire } from './scene/CircuitLayer';
 import { CircuitLayer } from './scene/CircuitLayer';
@@ -26,6 +27,7 @@ import { Workspace } from './scene/Workspace';
 import { NetlistPanel } from './ui/NetlistPanel';
 import { PartsPanel } from './ui/PartsPanel';
 import { SelectionPanel } from './ui/SelectionPanel';
+import { SimulationPanel } from './ui/SimulationPanel';
 
 // A part that is being dragged: either a new one from the parts panel (movingId null)
 // or one that is already on the board (movingId is its id).
@@ -49,6 +51,7 @@ export default function App() {
   const [wireMode, setWireMode] = useState(false);
   const [wireStart, setWireStart] = useState<string | null>(null);
   const [newWireColor, setNewWireColor] = useState<WireColor>('red');
+  const [running, setRunning] = useState(false);
 
   // Values worked out from the state. useMemo recalculates the slower ones
   // only when their inputs change.
@@ -59,6 +62,22 @@ export default function App() {
     [board, circuit, hoveredHoleId],
   );
   const hovered = hoveredHoleId ? board.holeById.get(hoveredHoleId) : undefined;
+
+
+  // The simulation runs again whenever the circuit changes while it is running,
+  // like a real circuit with the battery connected.
+  const simulation = useMemo(() => (running ? simulate(circuit, nets) : null), [running, circuit, nets]);
+
+  // How brightly each lit LED shines: its current compared with the 20 mA it is made for.
+  const ledGlow = useMemo(() => {
+    const glow = new Map<string, number>();
+    if (simulation?.ok) {
+      for (const reading of simulation.parts) {
+        if (reading.lit && reading.current) glow.set(reading.id, Math.min(reading.current / LED_MAX_CURRENT, 1));
+      }
+    }
+    return glow;
+  }, [simulation]);
 
   // Where would the dragged part's first leg go, with the pointer at this cell?
   const dropTarget = (cell: Cell | null) => {
@@ -231,6 +250,17 @@ export default function App() {
         <span className="subtitle">
           {circuit.components.length} parts, {circuit.wires.length} wires
         </span>
+                <div className="sim-controls">
+          <span className={running ? 'sim-status on' : 'sim-status'}>
+            {running ? 'Running: updates as you edit' : 'Simulation off'}
+          </span>
+          <button type="button" className="run" onClick={() => setRunning(true)} disabled={running}>
+            Run
+          </button>
+          <button type="button" onClick={() => setRunning(false)} disabled={!running}>
+            Reset
+          </button>
+        </div>
       </header>
 
       <PartsPanel
@@ -251,6 +281,7 @@ export default function App() {
             selectedId={selectedId}
             ghostPart={ghostPart}
             ghostWire={ghostWire}
+            ledGlow={ledGlow}
             onPressComponent={handlePressComponent}
             onPressWire={handlePressWire}
           />
@@ -268,7 +299,9 @@ export default function App() {
           onWireColorChange={(color) => selectedId && setCircuit(setWireColor(circuit, selectedId, color))}
         />
 
-        <NetlistPanel nets={nets} />
+        <SimulationPanel result={simulation} selectedId={selectedId} />
+
+        <NetlistPanel nets={nets} voltages={simulation?.ok ? simulation.netVoltages : undefined} />
 
         <section>
           <h2>Hole</h2>

@@ -44,6 +44,8 @@ type Props = {
   selectedId: string | null;
   ghostPart: GhostPart | null;
   ghostWire: GhostWire | null;
+  ledGlow: Map<string, number>; 
+  // LED id -> brightness from 0 to 1, for the LEDs that are lit
   onPressComponent: (component: PlacedComponent, grabX: number, grabZ: number) => void;
   onPressWire: (wire: Wire) => void;
 };
@@ -64,10 +66,12 @@ function Placed({ x, z, rotation, children }: { x: number; z: number; rotation: 
 const ComponentView = memo(function ComponentView({
   component,
   board,
+  glow,
   onPress,
 }: {
   component: PlacedComponent;
   board: Breadboard;
+  glow: number;
   onPress: Props['onPressComponent'];
 }) {
   const hole = board.holeById.get(component.holeId)!;
@@ -82,7 +86,7 @@ const ComponentView = memo(function ComponentView({
   return (
     <group onPointerDown={handlePointerDown}>
       <Placed x={hole.x} z={hole.z} rotation={component.rotation}>
-        <PartModel kind={component.kind} value={component.value} />
+                <PartModel kind={component.kind} value={component.value} glow={glow} />
       </Placed>
     </group>
   );
@@ -126,6 +130,7 @@ export function CircuitLayer({
   selectedId,
   ghostPart,
   ghostWire,
+  ledGlow,
   onPressComponent,
   onPressWire,
 }: Props) {
@@ -144,7 +149,13 @@ export function CircuitLayer({
   return (
     <group position={[-BOARD.centerX, 0, -BOARD.centerZ]}>
       {circuit.components.map((c) => (
-        <ComponentView key={c.id} component={c} board={board} onPress={onPressComponent} />
+                <ComponentView
+          key={c.id}
+          component={c}
+          board={board}
+          glow={ledGlow.get(c.id) ?? 0}
+          onPress={onPressComponent}
+        />
       ))}
 
       {circuit.wires.map((w) => (

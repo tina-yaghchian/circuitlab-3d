@@ -8,10 +8,21 @@ type MatProps = {
   roughness?: number;
   metalness?: number;
   opacity?: number;
+  emissive?: string; // a color the material gives off itself, even in the dark
+  emissiveIntensity?: number; // 0 gives off nothing
 };
 
 // A material that follows the tint: use it instead of <meshStandardMaterial>.
-export function Mat({ color, roughness = 0.6, metalness = 0, opacity = 1 }: MatProps) {
+export function Mat({
+  color,
+  roughness = 0.6,
+  metalness = 0,
+  opacity = 1,
+  emissive = '#000000',
+  emissiveIntensity = 0,
+
+}: MatProps) {
+  
   const tint = useContext(TintContext);
   const isTransparent = tint !== null || opacity < 1;
   return (
@@ -21,6 +32,8 @@ export function Mat({ color, roughness = 0.6, metalness = 0, opacity = 1 }: MatP
       metalness={tint ? 0 : metalness}
       transparent={isTransparent}
       opacity={tint ? 0.55 : opacity}
+      emissive={emissive}
+      emissiveIntensity={tint ? 0 : emissiveIntensity}
     />
   );
 }
