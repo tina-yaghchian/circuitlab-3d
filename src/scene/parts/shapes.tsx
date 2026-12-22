@@ -1,6 +1,8 @@
 // Small building blocks shared by every 3D part.
 import { useContext } from 'react';
 import * as THREE from 'three';
+import type { Point } from '../flowPaths';
+import { smoothCurve } from '../flowPaths';
 import { TintContext } from './palette';
 
 type MatProps = {
@@ -68,20 +70,21 @@ export function Rod({ from, to, radius, color, metalness = 0.8 }: RodProps) {
 }
 
 type CableProps = {
-  points: [number, number, number][];
+  points: Point[];
   color: string;
   radius?: number;
+  glow?: number; // 0 is off, 1 is full
 };
 
 // A flexible insulated wire that runs smoothly through a list of points.
-// CatmullRomCurve3 draws a smooth curve through the points, and TubeGeometry
-// wraps a tube around that curve.
-export function Cable({ points, color, radius = 0.22 }: CableProps) {
-  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+// TubeGeometry wraps a tube around the curve. A glowing cable gives off light
+// in its own color.
+export function Cable({ points, color, radius = 0.22, glow = 0 }: CableProps) {
+  const curve = smoothCurve(points);
   return (
     <mesh castShadow>
       <tubeGeometry args={[curve, 48, radius, 8, false]} />
-      <Mat color={color} roughness={0.5} />
+      <Mat color={color} roughness={0.5} emissive={color} emissiveIntensity={glow * 0.6} />
     </mesh>
   );
 }

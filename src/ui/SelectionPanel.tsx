@@ -2,19 +2,31 @@ import type { Breadboard } from '../model/breadboard';
 import type { Circuit, WireColor } from '../model/circuit';
 import { componentHoles } from '../model/circuit';
 import { COMPONENT_DEFS, formatValue } from '../model/components';
+import { formatReading } from '../model/simulate';
+import type { WireReading } from '../model/wireReadings';
 import { WireColorPicker } from './WireColorPicker';
 
 type Props = {
   board: Breadboard;
   circuit: Circuit;
   selectedId: string | null;
+  wireReading?: WireReading; // the selected wire's voltage and current, while the simulation runs
   onRotate: () => void;
   onDelete: () => void;
   onValueChange: (value: number) => void;
   onWireColorChange: (color: WireColor) => void;
 };
 
-export function SelectionPanel({ board, circuit, selectedId, onRotate, onDelete, onValueChange, onWireColorChange }: Props) {
+export function SelectionPanel({
+  board,
+  circuit,
+  selectedId,
+  wireReading,
+  onRotate,
+  onDelete,
+  onValueChange,
+  onWireColorChange,
+}: Props) {
   const component = circuit.components.find((c) => c.id === selectedId);
   const wire = circuit.wires.find((w) => w.id === selectedId);
 
@@ -65,6 +77,14 @@ export function SelectionPanel({ board, circuit, selectedId, onRotate, onDelete,
           <dd>
             {wire.from} to {wire.to}
           </dd>
+            {wireReading && (
+            <>
+              <dt>Voltage</dt>
+              <dd>{wireReading.voltage === null ? '-' : formatReading(wireReading.voltage, 'V')}</dd>
+              <dt>Current</dt>
+              <dd>{formatReading(Math.abs(wireReading.current), 'A')}</dd>
+            </>
+          )}
           <dt>Color</dt>
         </dl>
         <WireColorPicker value={wire.color} onChange={onWireColorChange} />

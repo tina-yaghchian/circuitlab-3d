@@ -2,17 +2,26 @@
 // first leg at 0, 0, 0 and points along +x, exactly like the pin offsets in
 // components.ts. The board surface is at y = 0, so legs go down to y = -0.5,
 // into the holes.
+import * as THREE from 'three';
 import { BATTERY_BODY, resistorBands } from '../../model/components';
 import type { ComponentKind } from '../../model/components';
+import { BATTERY_MINUS, BATTERY_PLUS, MINUS_LEAD, PLUS_LEAD } from '../flowPaths';
 import { BAND_HEX } from './palette';
 import { Cable, Mat, Rod } from './shapes';
 
 const LEG = '#c8ccd2';
 const LEG_RADIUS = 0.12; // a 0.6 mm wire
 
-export function Resistor3D({ ohms }: { ohms: number }) {
+const COLD_BODY = new THREE.Color('#d8c29d'); // the tan of a resistor's body
+const HOT_BODY = new THREE.Color('#e0441a');
+
+// heat is how hot the resistor looks: 0 is cold, 1 is at its limit of 0.25 W.
+export function Resistor3D({ ohms, heat }: { ohms: number; heat: number }) {
   const bands = resistorBands(ohms);
   const bandX = [1.25, 1.6, 1.95, 2.7]; // the tolerance band sits apart from the others
+  // Mix the two colors: all tan when cold, mostly red-orange at the limit.
+  // clone() makes a copy, because lerp changes the color it is called on.
+  const bodyColor = `#${COLD_BODY.clone().lerp(HOT_BODY, heat * 0.8).getHexString()}`;
   return (
     <group>
       {/* Legs: down into both holes, and across to the body */}
@@ -23,7 +32,7 @@ export function Resistor3D({ ohms }: { ohms: number }) {
       {/* Body: a capsule lying along x, 2.5 pitches long */}
       <mesh position={[2, 1, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
         <capsuleGeometry args={[0.45, 1.6, 6, 16]} />
-        <Mat color="#d8c29d" roughness={0.7} />
+        <Mat color={bodyColor} roughness={0.7} emissive="#ff3a0a" emissiveIntensity={heat * 0.4} />
       </mesh>
 
       {/* Color bands: thin rings slightly wider than the body */}
@@ -61,6 +70,8 @@ export function Led3D({ glow }: { glow: number }) {
         <sphereGeometry args={[1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
         <Mat color="#e0302a" roughness={0.2} opacity={0.85} emissive="#ff1500" emissiveIntensity={emissiveIntensity} />
       </mesh>
+      {/* The light a lit LED throws on the board and the parts around it */}
+      {glow > 0 && <pointLight position={[0.5, 5.2, 0]} color="#ff2a12" intensity={60 * glow} distance={14} />}
     </group>
   );
 }
@@ -100,8 +111,6 @@ export function Battery3D() {
   const caseLength = maxDz - minDz - capLength;
   const height = 6.9;
   const centerY = -3 + height / 2;
-  const plus: [number, number, number] = [-1.3, 1.6, maxDz + 0.8];
-  const minus: [number, number, number] = [1.3, 1.6, maxDz + 0.8];
 
   return (
     <group>
@@ -116,27 +125,28 @@ export function Battery3D() {
         <Mat color="#9aa0a8" roughness={0.35} metalness={0.7} />
       </mesh>
       {/* The two snap terminals */}
-      <Rod from={[plus[0], plus[1], maxDz]} to={plus} radius={0.45} color="#c0c4ca" />
-      <Rod from={[minus[0], minus[1], maxDz]} to={minus} radius={0.6} color="#c0c4ca" />
+      <Rod from={[BATTERY_PLUS[0], BATTERY_PLUS[1], maxDz]} to={BATTERY_PLUS} radius={0.45} color="#c0c4ca" />
+      <Rod from={[BATTERY_MINUS[0], BATTERY_MINUS[1], maxDz]} to={BATTERY_MINUS} radius={0.6} color="#c0c4ca" />
 
       {/* The leads: red from + to the first pin, black from - to the second pin */}
-      <Cable
-        color="#d12f2f"
-        points={[plus, [plus[0] * 0.5, 2.2, -1.2], [0, 1.4, 0], [0, -0.5, 0]]}
-      />
-      <Cable
-        color="#1d1f23"
-        points={[minus, [minus[0] * 0.5, 2.6, -0.6], [0, 1.6, 1], [0, -0.5, 1]]}
-      />
+      <Cable color="#d12f2f" points={PLUS_LEAD} />
+      <Cable color="#1d1f23" points={MINUS_LEAD} />
     </group>
   );
 }
 
-// Picks the right model for a part. glow is only used by the LED.
-export function PartModel({ kind, value, glow = 0 }: { kind: ComponentKind; value: number | null; glow?: number }) {
+type PartModelProps = {
+  kind: ComponentKind;
+  value: number | null;
+  glow?: number; // only used by the LED
+  heat?: number; // only used by the resistor
+};
+
+// Picks the right model for a part.
+export function PartModel({ kind, value, glow = 0, heat = 0 }: PartModelProps) {
   switch (kind) {
     case 'resistor':
-      return <Resistor3D ohms={value ?? 220} />;
+      return <Resistor3D ohms={value ?? 220} heat={heat} />;
     case 'led':
       return <Led3D glow={glow} />;
     case 'capacitor':

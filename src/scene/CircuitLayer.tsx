@@ -10,7 +10,7 @@ import { componentHoles } from '../model/circuit';
 import type { ComponentKind, Rotation } from '../model/components';
 import { BOARD } from './boardSize';
 import { PartModel } from './parts/PartModels';
-import { TintContext } from './parts/palette';
+import { TintContext, WIRE_HEX } from './parts/palette';
 import { Wire3D } from './parts/Wire3D';
 
 // The flat surface of the board, y = 0, as a mathematical plane.
@@ -38,14 +38,18 @@ export type GhostWire = {
   valid: boolean;
 };
 
+// How a wire looks while the simulation runs.
+export type WireLook = { color: string; glow: number };
+
 type Props = {
   board: Breadboard;
   circuit: Circuit;
   selectedId: string | null;
   ghostPart: GhostPart | null;
   ghostWire: GhostWire | null;
-  ledGlow: Map<string, number>; 
-  // LED id -> brightness from 0 to 1, for the LEDs that are lit
+  ledGlow: Map<string, number>; // LED id -> brightness from 0 to 1, for the LEDs that are lit
+  resistorHeat: Map<string, number>; // resistor id -> heat from 0 to 1
+  wireLooks: Map<string, WireLook>; // wire id -> its look; a wire that is not in the map keeps its own color
   onPressComponent: (component: PlacedComponent, grabX: number, grabZ: number) => void;
   onPressWire: (wire: Wire) => void;
 };
@@ -67,11 +71,13 @@ const ComponentView = memo(function ComponentView({
   component,
   board,
   glow,
+  heat,
   onPress,
 }: {
   component: PlacedComponent;
   board: Breadboard;
   glow: number;
+  heat: number;
   onPress: Props['onPressComponent'];
 }) {
   const hole = board.holeById.get(component.holeId)!;
@@ -86,7 +92,7 @@ const ComponentView = memo(function ComponentView({
   return (
     <group onPointerDown={handlePointerDown}>
       <Placed x={hole.x} z={hole.z} rotation={component.rotation}>
-                <PartModel kind={component.kind} value={component.value} glow={glow} />
+        <PartModel kind={component.kind} value={component.value} glow={glow} heat={heat} />
       </Placed>
     </group>
   );
@@ -95,10 +101,14 @@ const ComponentView = memo(function ComponentView({
 const WireView = memo(function WireView({
   wire,
   board,
+  color,
+  glow,
   onPress,
 }: {
   wire: Wire;
   board: Breadboard;
+  color: string;
+  glow: number;
   onPress: Props['onPressWire'];
 }) {
   const from = board.holeById.get(wire.from)!;
@@ -109,7 +119,7 @@ const WireView = memo(function WireView({
   };
   return (
     <group onPointerDown={handlePointerDown}>
-      <Wire3D from={from} to={to} color={wire.color} />
+      <Wire3D from={from} to={to} color={color} glow={glow} />
     </group>
   );
 });
@@ -131,6 +141,8 @@ export function CircuitLayer({
   ghostPart,
   ghostWire,
   ledGlow,
+  resistorHeat,
+  wireLooks,
   onPressComponent,
   onPressWire,
 }: Props) {
@@ -154,12 +166,20 @@ export function CircuitLayer({
           component={c}
           board={board}
           glow={ledGlow.get(c.id) ?? 0}
+          heat={resistorHeat.get(c.id) ?? 0}
           onPress={onPressComponent}
         />
       ))}
 
       {circuit.wires.map((w) => (
-        <WireView key={w.id} wire={w} board={board} onPress={onPressWire} />
+          <WireView
+          key={w.id}
+          wire={w}
+          board={board}
+          color={wireLooks.get(w.id)?.color ?? WIRE_HEX[w.color]}
+          glow={wireLooks.get(w.id)?.glow ?? 0}
+          onPress={onPressWire}
+        />
       ))}
 
       {selectedHoles.map((h, i) => (
@@ -176,7 +196,7 @@ export function CircuitLayer({
       )}
       {ghostWire && (
         <TintContext.Provider value={ghostWire.valid ? VALID : INVALID}>
-          <Wire3D from={ghostWire.from} to={ghostWire.to} color={ghostWire.color} />
+        <Wire3D from={ghostWire.from} to={ghostWire.to} color={WIRE_HEX[ghostWire.color]} />
         </TintContext.Provider>
       )}
     </group>
