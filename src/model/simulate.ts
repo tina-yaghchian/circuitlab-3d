@@ -46,7 +46,11 @@ export type SimulationResult =
       parts: PartReading[];
       warnings: string[];
     }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      shortedBattery?: string; // the id of the battery, when the error is a short circuit
+    };
 
 // A part with its two legs looked up in the netlist: a is the net of the
 // first leg, b the net of the second. Every part we have has exactly two legs.
@@ -198,6 +202,7 @@ export function simulate(circuit: Circuit, nets: Net[]): SimulationResult {
       return {
         ok: false,
         error: `Short circuit: the + and - of ${battery.component.id} are connected directly. Remove the wire that joins them.`,
+        shortedBattery: battery.component.id,
       };
     }
   }
