@@ -37,5 +37,7 @@ describe('formatting values', () => {
     expect(formatValue(0.00047, 'F')).toBe('470 µF');
     expect(formatValue(9, 'V')).toBe('9 V');
     expect(formatValue(1.5, 'V')).toBe('1.5 V');
+    expect(formatValue(1000, 'Hz')).toBe('1 kHz');
+    expect(formatValue(0.99996, 'Hz')).toBe('1 Hz');
   });
 });

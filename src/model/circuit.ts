@@ -5,14 +5,16 @@
 import type { Breadboard, Hole } from './breadboard';
 import { nearestHole } from './breadboard';
 import type { ComponentKind, Rotation } from './components';
-import { BATTERY_BODY, COMPONENT_DEFS, pinPositions, rotateOffset } from './components';
+import { BATTERY_BODY, COMPONENT_DEFS, isSource, pinPositions, rotateOffset } from './components';
 
 export type PlacedComponent = {
   id: string; // for example "R1"
   kind: ComponentKind;
   holeId: string; // the hole the first leg is in
   rotation: Rotation;
-  value: number | null; // ohms, farads or volts, null for an LED
+  // ohms, farads, henries or volts, the position of a switch, or null for a part without a value
+  value: number | null;
+  frequency?: number; // in hertz, only for an AC source
 };
 
 export const WIRE_COLORS = ['red', 'black', 'blue', 'green', 'yellow', 'orange', 'white'] as const;
@@ -63,10 +65,10 @@ export function occupiedHoles(board: Breadboard, circuit: Circuit, ignoreId?: st
   return taken;
 }
 
-// The battery lies on the desk, so its body must not cover the board.
+// A battery or AC source lies on the desk, so its body must not cover the board.
 // We check that no hole lies under it or within 2 pitches of it
 // (the board's plastic reaches at most 2 pitches past the outermost holes).
-function batteryBodyIsOffBoard(board: Breadboard, holeId: string, rotation: Rotation): boolean {
+function sourceBodyIsOffBoard(board: Breadboard, holeId: string, rotation: Rotation): boolean {
   const first = board.holeById.get(holeId);
   if (!first) return false;
   const a = rotateOffset(BATTERY_BODY.minDx, BATTERY_BODY.minDz, rotation);
@@ -94,7 +96,7 @@ export function canPlace(
   for (const hole of holes) {
     if (!hole || taken.has(hole.id)) return false;
   }
-  if (kind === 'battery' && !batteryBodyIsOffBoard(board, holeId, rotation)) return false;
+    if (isSource(kind) && !sourceBodyIsOffBoard(board, holeId, rotation)) return false;
   return true;
 }
 
@@ -123,6 +125,7 @@ export function addComponent(
     holeId,
     rotation,
     value: def.defaultValue,
+    frequency: def.frequencies?.[0],
   };
   return { ...circuit, components: [...circuit.components, component] };
 }
@@ -159,6 +162,20 @@ export function setComponentValue(circuit: Circuit, id: string, value: number): 
     ...circuit,
     components: circuit.components.map((c) => (c.id === id ? { ...c, value } : c)),
   };
+}
+
+export function setComponentFrequency(circuit: Circuit, id: string, frequency: number): Circuit {
+  return {
+    ...circuit,
+    components: circuit.components.map((c) => (c.id === id ? { ...c, frequency } : c)),
+  };
+}
+
+// Slides a switch to its other side.
+export function toggleSwitch(circuit: Circuit, id: string): Circuit {
+  const component = circuit.components.find((c) => c.id === id);
+  if (component?.kind !== 'switch') return circuit;
+  return setComponentValue(circuit, id, component.value === 0 ? 1 : 0);
 }
 
 export function addWire(board: Breadboard, circuit: Circuit, from: string, to: string, color: WireColor): Circuit {

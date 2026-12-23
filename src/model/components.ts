@@ -2,7 +2,16 @@
 // (pins) are, and which values they can have. Like breadboard.ts, this file has
 // no 3D code in it, so it can be tested on its own.
 
-export type ComponentKind = 'resistor' | 'led' | 'capacitor' | 'battery';
+export type ComponentKind =
+  | 'resistor'
+  | 'capacitor'
+  | 'inductor'
+  | 'diode'
+  | 'led'
+  | 'transistor'
+  | 'switch'
+  | 'battery'
+  | 'acSource';
 
 // A pin is one leg of a part. dx and dz say where the leg sits, in pitch units,
 // measured from the part's first leg. The first leg is always at 0, 0.
@@ -19,6 +28,7 @@ export type ComponentDef = {
   unit: string; // 'Ω', 'F', 'V', or '' when the part has no value to choose
   values: number[]; // the values the user can pick from
   defaultValue: number | null;
+  frequencies?: number[]; // in hertz: only an AC source has a frequency to choose
 };
 
 export const COMPONENT_DEFS: Record<ComponentKind, ComponentDef> = {
@@ -31,7 +41,7 @@ export const COMPONENT_DEFS: Record<ComponentKind, ComponentDef> = {
       { name: '2', dx: 4, dz: 0 },
     ],
     unit: 'Ω',
-    values: [100, 220, 330, 470, 1000, 2200, 4700, 10000],
+    values: [100, 220, 330, 470, 1000, 2200, 4700, 10000, 47000, 100000],
     defaultValue: 220,
   },
   led: {
@@ -56,6 +66,54 @@ export const COMPONENT_DEFS: Record<ComponentKind, ComponentDef> = {
     values: [0.00001, 0.0001, 0.00047, 0.001],
     defaultValue: 0.0001,
   },
+    inductor: {
+    label: 'Inductor',
+    prefix: 'L',
+    pins: [
+      { name: '1', dx: 0, dz: 0 },
+      { name: '2', dx: 4, dz: 0 },
+    ],
+    unit: 'H',
+    values: [0.01, 0.1, 1, 10],
+    defaultValue: 1,
+  },
+  diode: {
+    label: 'Diode',
+    prefix: 'D',
+    pins: [
+      { name: 'anode', dx: 0, dz: 0 },
+      { name: 'cathode', dx: 4, dz: 0 }, // the end with the silver band
+    ],
+    unit: '',
+    values: [],
+    defaultValue: null,
+  },
+  transistor: {
+    label: 'Transistor (NPN)',
+    prefix: 'Q',
+    // the legs of a 2N3904, seen from its flat side
+    pins: [
+      { name: 'emitter', dx: 0, dz: 0 },
+      { name: 'base', dx: 1, dz: 0 },
+      { name: 'collector', dx: 2, dz: 0 },
+    ],
+    unit: '',
+    values: [],
+    defaultValue: null,
+  },
+  switch: {
+    label: 'Switch',
+    prefix: 'S',
+    // a slide switch: the middle leg is connected to a or to b, never to both
+    pins: [
+      { name: 'a', dx: 0, dz: 0 },
+      { name: 'common', dx: 1, dz: 0 },
+      { name: 'b', dx: 2, dz: 0 },
+    ],
+    unit: '',
+    values: [],
+    defaultValue: 0, // the slider's position: 0 connects a, 1 connects b
+  },
   battery: {
     label: 'Battery',
     prefix: 'B',
@@ -66,18 +124,33 @@ export const COMPONENT_DEFS: Record<ComponentKind, ComponentDef> = {
       { name: '-', dx: 0, dz: 1 },
     ],
     unit: 'V',
-    values: [1.5, 3, 4.5, 6, 9],
+        values: [1.5, 3, 4.5, 6, 9],
     defaultValue: 9,
+  },
+  acSource: {
+    label: 'AC source',
+    prefix: 'V',
+    pins: [
+      { name: '+', dx: 0, dz: 0 },
+      { name: '-', dx: 0, dz: 1 },
+    ],
+    unit: 'V',
+    values: [1, 3, 5, 9, 12], // the peak voltage: 5 means it swings between +5 V and -5 V
+    defaultValue: 5,
+    frequencies: [1, 10, 50, 100, 1000],
   },
 };
 
-// The battery body lies on the desk next to the board. This rectangle is its
+// The parts that power a circuit. They stand on the desk beside the board.
+export function isSource(kind: ComponentKind): boolean {
+  return kind === 'battery' || kind === 'acSource';
+}
+
+// A battery or AC source lies on the desk next to the board. This rectangle is its
 // outline, in the same local units as the pins. The 3D model uses the same
 // numbers, so the picture and the rules can never disagree.
 export const BATTERY_BODY = { minDx: -5.2, maxDx: 5.2, minDz: -21.5, maxDz: -2.5 };
 
-// A part can be turned in steps of a quarter turn: 0, 1, 2 or 3 quarter turns clockwise
-// (seen from above).
 export type Rotation = 0 | 1 | 2 | 3;
 
 // Turns an offset by a number of quarter turns.
@@ -141,9 +214,11 @@ const PREFIXES = [
 ];
 
 export function formatValue(value: number, unit: string): string {
+  // Round to 3 digits first, so that 0.9999 counts as 1 and not as 1000 thousandths.
+  const rounded = Number(value.toPrecision(3));
   // pick the largest prefix that still leaves a number of at least 1
-  const prefix = PREFIXES.find((p) => Math.abs(value) >= p.factor) ?? PREFIXES[PREFIXES.length - 1];
+  const prefix = PREFIXES.find((p) => Math.abs(rounded) >= p.factor) ?? PREFIXES[PREFIXES.length - 1];
   // toPrecision(3) removes tiny rounding errors such as 99.99999999999999
-  const scaled = Number((value / prefix.factor).toPrecision(3));
+  const scaled = Number((rounded / prefix.factor).toPrecision(3));
   return `${scaled} ${prefix.symbol}${unit}`;
 }

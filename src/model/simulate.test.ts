@@ -90,7 +90,7 @@ describe('LED circuit', () => {
     // (9 - 1.8) / (220 + 10) = 31.3 mA
     expect(result.parts.find((p) => p.id === 'D1')!.current).toBeCloseTo(0.0313, 4);
     expect(result.warnings).toHaveLength(1);
-    expect(result.warnings[0]).toContain('D1 carries 31.3 mA');
+    expect(result.warnings[0].text).toContain('D1 carries 31.3 mA');
     expect(run(safeLedCircuit)).toMatchObject({ warnings: [] });
   });
 
@@ -141,9 +141,83 @@ describe('capacitor', () => {
   });
 });
 
+describe('two LEDs in a row', () => {
+  it('lights both, although neither is connected to both sides of the battery', () => {
+    // R1 in c10-c14, D1 in e14-e15, D2 in d15-d16
+    const circuit: Circuit = {
+      components: [
+        ...safeLedCircuit.components,
+        { id: 'D2', kind: 'led', holeId: 'd15', rotation: 0, value: null },
+      ],
+      wires: [safeLedCircuit.wires[0], { id: 'W2', from: 'a16', to: 'T-10', color: 'black' }],
+    };
+    // (9 V - 1.8 V - 1.8 V) / (470 + 10 + 10) = 11 mA
+    expect(part(circuit, 'D1').current).toBeCloseTo(0.011, 4);
+    expect(part(circuit, 'D2').lit).toBe(true);
+  });
+});
+
+describe('transistor', () => {
+  // R1 feeds the base: b10-b14, then a wire to b21. The LED and its resistor R2 are in the
+  // collector's path: R2 in c26-c30, D1 in d30-d31, then a wire from 31 to the collector
+  // in column 22. The emitter in column 20 goes to -.
+  const amplifier = (baseOhms: number): Circuit => ({
+    components: [
+      { id: 'B1', kind: 'battery', holeId: 'T+5', rotation: 0, value: 9 },
+      { id: 'R1', kind: 'resistor', holeId: 'b10', rotation: 0, value: baseOhms },
+      { id: 'Q1', kind: 'transistor', holeId: 'e20', rotation: 0, value: null },
+      { id: 'R2', kind: 'resistor', holeId: 'c26', rotation: 0, value: 470 },
+      { id: 'D1', kind: 'led', holeId: 'd30', rotation: 0, value: null },
+    ],
+    wires: [
+      { id: 'W1', from: 'T+3', to: 'a10', color: 'red' },
+      { id: 'W2', from: 'a14', to: 'a21', color: 'yellow' },
+      { id: 'W3', from: 'a20', to: 'T-15', color: 'black' },
+      { id: 'W4', from: 'T+22', to: 'a26', color: 'red' },
+      { id: 'W5', from: 'a31', to: 'a22', color: 'blue' },
+    ],
+  });
+
+  it('lets 100 times the base current through its collector', () => {
+    const circuit = amplifier(100000);
+    // (9 V - 0.65 V) / 100 kΩ = 83.5 µA into the base
+    const [emitter, base, collector] = part(circuit, 'Q1').legCurrents;
+    expect(base).toBeCloseTo(0.0000835, 6);
+    expect(collector / base).toBeCloseTo(100, 1);
+    expect(emitter + base + collector).toBeCloseTo(0, 12);
+    expect(part(circuit, 'D1').current).toBeCloseTo(0.00834, 4);
+  });
+
+  it('acts like a closed switch when the base gets plenty', () => {
+    const q = part(amplifier(10000), 'Q1');
+    // 100 times the base current would be 83 mA, but R2 does not let that much through
+    expect(q.current).toBeCloseTo(0.0147, 4);
+    expect(q.voltage).toBeLessThan(0.2);
+  });
+
+  it('blocks when the base is not connected', () => {
+    const circuit = amplifier(10000);
+    const open = { ...circuit, wires: circuit.wires.filter((w) => w.id !== 'W2') };
+    // Only the leakage is left: less than a microamp
+    expect(part(open, 'Q1').current).toBeLessThan(1e-6);
+    expect(part(open, 'D1').lit).toBe(false);
+  });
+
+  it('uses exactly the power that the battery delivers', () => {
+    const result = run(amplifier(10000));
+    if (!result.ok) throw new Error(result.error);
+    const delivered = result.parts.find((p) => p.kind === 'battery')!.power!;
+    const used = result.parts.filter((p) => p.kind !== 'battery').reduce((sum, p) => sum + p.power!, 0);
+    expect(used).toBeCloseTo(delivered, 9);
+  });
+});
+
 describe('problems', () => {
   it('needs a battery', () => {
-    expect(run(EMPTY_CIRCUIT)).toEqual({ ok: false, error: 'There is no battery. Add one to power the circuit.' });
+       expect(run(EMPTY_CIRCUIT)).toEqual({
+      ok: false,
+      error: 'There is no battery or AC source. Add one to power the circuit.',
+    });
   });
 
   it('refuses a short circuit', () => {
@@ -178,7 +252,10 @@ describe('problems', () => {
       ],
     };
     const result = run(circuit);
-    expect(result).toMatchObject({ ok: true, warnings: [expect.stringContaining('R1 turns 810 mW into heat')] });
+      expect(result).toMatchObject({
+      ok: true,
+      warnings: [{ partId: 'R1', text: expect.stringContaining('R1 turns 810 mW into heat') }],
+    });
   });
 });
 
