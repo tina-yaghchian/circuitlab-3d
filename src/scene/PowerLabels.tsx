@@ -1,4 +1,4 @@
-// A small label above every resistor and lit LED that says how much power it uses.
+// A small label at every part that turns electricity into heat or light. It says how much power it uses.
 // Html from drei puts a normal HTML element at a position in the 3D scene.
 import { Html } from '@react-three/drei';
 import type { Breadboard } from '../model/breadboard';
@@ -11,11 +11,13 @@ import { BOARD } from './boardSize';
 
 // Where the label floats. dx is the middle of the part, measured from its first leg.
 // front moves the label towards the front of the board, so a resistor's label sits in
-// front of its body and not on top of it. The battery delivers power and a charged
-// capacitor uses none, so they have no label.
+// front of its body and not on top of it. Batteries and AC sources deliver power, and
+// capacitors and inductors only store it, so they have no label.
 const LABEL_SPOT: Partial<Record<ComponentKind, { dx: number; y: number; front: number }>> = {
   resistor: { dx: 2, y: 1, front: 2 },
   led: { dx: 0.5, y: 6.5, front: 0 },
+  diode: { dx: 2, y: 1, front: 2 },
+  transistor: { dx: 1, y: 5.5, front: 0 },
 };
 
 type Props = {

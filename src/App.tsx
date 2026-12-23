@@ -11,20 +11,23 @@ import {
   occupiedHoles,
   removeItem,
   rotateComponent,
+  setComponentFrequency,
   setComponentValue,
   setWireColor,
+  toggleSwitch,
 } from './model/circuit';
 import type { ComponentKind, Rotation } from './model/components';
 import { COMPONENT_DEFS, rotateOffset } from './model/components';
-import { heatLevel, voltageFraction, voltageRange, wireGlow } from './model/effects';
+import { chargeLevel, heatLevel, voltageFraction, voltageRange, wireGlow } from './model/effects';
 import { buildNetlist, connectedHolesInCircuit } from './model/netlist';
-import { LED_MAX_CURRENT, simulate } from './model/simulate';
+import { formatReading, LED_MAX_CURRENT } from './model/simulate';
+import { SPEEDS } from './model/transient';
 import { shortCircuitWires, wireReadings } from './model/wireReadings';
 import { Breadboard3D } from './scene/Breadboard3D';
 import type { GhostPart, GhostWire, WireLook } from './scene/CircuitLayer';
 import { CircuitLayer } from './scene/CircuitLayer';
 import { CurrentFlow } from './scene/CurrentFlow';
-import { circuitFlows } from './scene/flowPaths';
+import { circuitFlows, circuitRoutes } from './scene/flowPaths';
 import { WIRE_HEX } from './scene/parts/palette';
 import type { Cell } from './scene/PointerPlane';
 import { PointerPlane } from './scene/PointerPlane';
@@ -32,20 +35,26 @@ import { PowerLabels } from './scene/PowerLabels';
 import { NO_VOLTAGE, SHORT_CIRCUIT, voltageColor } from './scene/voltageColor';
 import { Workspace } from './scene/Workspace';
 import { NetlistPanel } from './ui/NetlistPanel';
+import type { Channels } from './ui/Oscilloscope';
+import { Oscilloscope } from './ui/Oscilloscope';
 import { PartsPanel } from './ui/PartsPanel';
 import { SelectionPanel } from './ui/SelectionPanel';
 import { SimulationPanel } from './ui/SimulationPanel';
 import type { ViewOptions } from './ui/ViewPanel';
 import { ViewPanel } from './ui/ViewPanel';
-
-// The simulation is in exactly one of these three states.
-type SimMode = 'off' | 'running' | 'paused';
+import type { SimMode } from './useSimulation';
+import { useSimulation } from './useSimulation';
 
 const STATUS: Record<SimMode, string> = {
   off: 'Simulation off',
-  running: 'Running: updates as you edit',
+  running: 'Running',
   paused: 'Paused',
 };
+
+// 1 becomes "Real time", 0.01 becomes "100x slower".
+function speedLabel(speed: number): string {
+  return speed === 1 ? 'Real time' : `${Math.round(1 / speed)}x slower`;
+}
 
 // A part that is being dragged: either a new one from the parts panel (movingId null)
 // or one that is already on the board (movingId is its id).
@@ -71,7 +80,9 @@ export default function App() {
   const [newWireColor, setNewWireColor] = useState<WireColor>('red');
   const [mode, setMode] = useState<SimMode>('off');
   const [view, setView] = useState<ViewOptions>({ currentFlow: true, voltageColors: true, powerLabels: true });
-  const powered = mode !== 'off';
+  const [speed, setSpeed] = useState(1);
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [channels, setChannels] = useState<Channels>(['', '']);
 
   // Values worked out from the state. useMemo recalculates the slower ones
   // only when their inputs change.
@@ -84,39 +95,48 @@ export default function App() {
   const hovered = hoveredHoleId ? board.holeById.get(hoveredHoleId) : undefined;
 
 
-  // The simulation runs again whenever the circuit changes while the power is on,
-  // like a real circuit with the battery connected.
-  const simulation = useMemo(() => (powered ? simulate(circuit, nets) : null), [powered, circuit, nets]);
+  // The simulation: about 30 snapshots per second. The panels show the exact readings
+  // (simulation), the 3D picture shows the average since the last snapshot.
+  const snapshot = useSimulation(circuit, nets, mode, speed);
+  const simulation = snapshot?.result ?? null;
+  const average = snapshot?.average ?? null;
 
   // How brightly each lit LED shines: its current compared with the 20 mA it is made for.
   const ledGlow = useMemo(() => {
     const glow = new Map<string, number>();
-    if (simulation?.ok) {
-      for (const reading of simulation.parts) {
-        if (reading.lit && reading.current) glow.set(reading.id, Math.min(reading.current / LED_MAX_CURRENT, 1));
-      }
+    for (const { id, kind, current } of average?.parts ?? []) {
+      if (kind === 'led' && current && current > 1e-6) glow.set(id, Math.min(current / LED_MAX_CURRENT, 1));
     }
     return glow;
-  }, [simulation]);
+  }, [average]);
 
   // How hot each resistor looks: its power compared with the 0.25 W it can take.
   const resistorHeat = useMemo(() => {
     const heat = new Map<string, number>();
-    if (simulation?.ok) {
-      for (const reading of simulation.parts) {
-        if (reading.kind === 'resistor' && reading.power) heat.set(reading.id, heatLevel(reading.power));
-      }
+    for (const { id, kind, power } of average?.parts ?? []) {
+      if (kind === 'resistor' && power) heat.set(id, heatLevel(power));
     }
     return heat;
-  }, [simulation]);
+  }, [average]);
 
   // The voltage and current of every wire, and the two ends of the voltage color scale.
   const wires = useMemo(
-    () =>
-      simulation?.ok ? wireReadings(board, circuit, nets, simulation.netVoltages, simulation.parts) : null,
-    [board, circuit, nets, simulation],
+    () => (average ? wireReadings(board, circuit, nets, average.netVoltages, average.parts) : null),
+    [board, circuit, nets, average],
   );
-  const range = useMemo(() => (simulation?.ok ? voltageRange(simulation.netVoltages) : null), [simulation]);
+  const range = useMemo(
+    () => (average ? voltageRange(average.netVoltages, circuit.components) : null),
+    [average, circuit],
+  );
+
+  // How full each capacitor looks.
+  const capacitorCharge = useMemo(() => {
+    const charge = new Map<string, number>();
+    for (const { id, kind, voltage } of average?.parts ?? []) {
+      if (kind === 'capacitor' && voltage && range) charge.set(id, chargeLevel(voltage, range));
+    }
+    return charge;
+  }, [average, range]);
 
   // The color and glow of every wire while the power is on.
   const wireLooks = useMemo(() => {
@@ -139,10 +159,12 @@ export default function App() {
     return looks;
   }, [board, circuit, simulation, wires, range, view.voltageColors]);
 
-  // The routes that the moving dots follow.
+  // The routes that the moving dots follow. Measuring the curves is slow, so that only
+  // happens when the circuit changes. The currents are filled in for every snapshot.
+  const routes = useMemo(() => circuitRoutes(board, circuit), [board, circuit]);
   const flows = useMemo(
-    () => (simulation?.ok && wires ? circuitFlows(board, circuit, simulation.parts, wires) : []),
-    [board, circuit, simulation, wires],
+    () => (average && wires ? circuitFlows(routes, average.parts, wires) : []),
+    [routes, average, wires],
   );
 
   // Where would the dragged part's first leg go, with the pointer at this cell?
@@ -275,6 +297,10 @@ export default function App() {
     if (selectedId) setCircuit(rotateComponent(board, circuit, selectedId));
   };
 
+  const flipSelected = () => {
+    if (selectedId) setCircuit(toggleSwitch(circuit, selectedId));
+  };
+
   const deleteSelected = () => {
     if (!selectedId) return;
     setCircuit(removeItem(circuit, selectedId));
@@ -296,6 +322,9 @@ export default function App() {
         } else {
           rotateSelected();
         }
+      } else if (event.key === 's' || event.key === 'S') {
+        // Cmd + S is the browser's save shortcut, not ours
+        if (!event.metaKey && !event.ctrlKey) flipSelected();
       } else if (event.key === 'Delete' || event.key === 'Backspace') {
         deleteSelected();
       } else if (event.key === 'Escape') {
@@ -317,7 +346,17 @@ export default function App() {
           {circuit.components.length} parts, {circuit.wires.length} wires
         </span>
                 <div className="sim-controls">
-          <span className={mode === 'running' ? 'sim-status on' : 'sim-status'}>{STATUS[mode]}</span>
+             <span className={mode === 'running' ? 'sim-status on' : 'sim-status'}>
+            {STATUS[mode]}
+            {snapshot && `, ${formatReading(snapshot.time, 's')}`}
+          </span>
+          <select aria-label="Speed" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>
+            {SPEEDS.map((s) => (
+              <option key={s} value={s}>
+                {speedLabel(s)}
+              </option>
+            ))}
+          </select>
           <button type="button" className="run" onClick={() => setMode('running')} disabled={mode === 'running'}>
             {mode === 'paused' ? 'Resume' : 'Run'}
           </button>
@@ -326,6 +365,14 @@ export default function App() {
           </button>
           <button type="button" onClick={() => setMode('off')} disabled={mode === 'off'}>
             Reset
+          </button>
+                    <button
+            type="button"
+            className={scopeOpen ? 'active' : undefined}
+            aria-pressed={scopeOpen}
+            onClick={() => setScopeOpen(!scopeOpen)}
+          >
+            Oscilloscope
           </button>
         </div>
       </header>
@@ -350,16 +397,26 @@ export default function App() {
             ghostWire={ghostWire}
             ledGlow={ledGlow}
             resistorHeat={resistorHeat}
+            capacitorCharge={capacitorCharge}
             wireLooks={wireLooks}
             onPressComponent={handlePressComponent}
             onPressWire={handlePressWire}
           />
           {view.currentFlow && <CurrentFlow flows={flows} moving={mode === 'running'} />}
-          {view.powerLabels && simulation?.ok && (
-            <PowerLabels board={board} circuit={circuit} parts={simulation.parts} />
+          {view.powerLabels && average && (
+            <PowerLabels board={board} circuit={circuit} parts={average.parts} />
           )}
         </Workspace>
       </main>
+
+      {scopeOpen && (
+        <Oscilloscope
+          components={circuit.components}
+          snapshot={snapshot}
+          channels={channels}
+          onChange={setChannels}
+        />
+      )}
 
       <aside className="panel">
         <SelectionPanel
@@ -370,6 +427,8 @@ export default function App() {
           onRotate={rotateSelected}
           onDelete={deleteSelected}
           onValueChange={(value) => selectedId && setCircuit(setComponentValue(circuit, selectedId, value))}
+          onFrequencyChange={(f) => selectedId && setCircuit(setComponentFrequency(circuit, selectedId, f))}
+          onFlipSwitch={flipSelected}
           onWireColorChange={(color) => selectedId && setCircuit(setWireColor(circuit, selectedId, color))}
         />
 
@@ -407,6 +466,7 @@ export default function App() {
             <li>Zoom: scroll, or pinch on a trackpad</li>
             <li>Pan: hold Shift and drag, or right-drag with a mouse</li>
             <li>R: rotate the dragged or selected part</li>
+            <li>S: flip the selected switch</li>
             <li>Delete or Backspace: delete the selection</li>
             <li>Esc: cancel</li>
           </ul>

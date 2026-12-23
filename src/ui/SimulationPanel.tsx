@@ -50,9 +50,13 @@ export function SimulationPanel({ result, selectedId }: Props) {
               <td>{show(p.voltage, 'V')}</td>
               <td>{show(p.current, 'A')}</td>
               <td>
-                {/* A battery has no resistance to show. A capacitor, or an LED that is off,
-                    lets no current through: it is an open circuit. */}
-                {p.resistance !== null ? formatReading(p.resistance, 'Ω') : p.kind === 'battery' ? '-' : 'open'}
+                {/* A diode or LED that blocks lets no current through: it is an open circuit.
+                    The other parts without a value here have no resistance to show. */}
+                {p.resistance !== null
+                  ? formatReading(p.resistance, 'Ω')
+                  : p.kind === 'diode' || p.kind === 'led'
+                    ? 'open'
+                    : '-'}
               </td>
               <td>{show(p.power, 'W')}</td>
             </tr>
@@ -60,12 +64,13 @@ export function SimulationPanel({ result, selectedId }: Props) {
         </tbody>
       </table>
       <p className="hint">
-        Voltages are measured from the battery's - leg. A battery's current and power are what it delivers.
+        A battery's or AC source's current and power are what it delivers. A transistor shows its collector to
+        emitter voltage and its collector current.
       </p>
       {result.warnings.length > 0 && (
         <ul className="warnings">
           {result.warnings.map((warning) => (
-            <li key={warning}>{warning}</li>
+            <li key={warning.partId}>{warning.text}</li>
           ))}
         </ul>
       )}

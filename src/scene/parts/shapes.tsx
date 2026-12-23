@@ -1,5 +1,5 @@
 // Small building blocks shared by every 3D part.
-import { useContext } from 'react';
+import { useContext, useMemo } from 'react';
 import * as THREE from 'three';
 import type { Point } from '../flowPaths';
 import { smoothCurve } from '../flowPaths';
@@ -80,7 +80,11 @@ type CableProps = {
 // TubeGeometry wraps a tube around the curve. A glowing cable gives off light
 // in its own color.
 export function Cable({ points, color, radius = 0.22, glow = 0 }: CableProps) {
-  const curve = smoothCurve(points);
+  
+  // Keep the same curve until the points change. A new curve would make Three.js build
+  // a new tube, and the color of a wire now changes 30 times per second.
+  const curve = useMemo(() => smoothCurve(points), [points]);
+  
   return (
     <mesh castShadow>
       <tubeGeometry args={[curve, 48, radius, 8, false]} />

@@ -1,4 +1,5 @@
 // A jumper wire between two holes, drawn as an arc.
+import { useMemo } from 'react';
 import { wirePoints } from '../flowPaths';
 import { Cable } from './shapes';
 
@@ -10,5 +11,6 @@ type Props = {
 };
 
 export function Wire3D({ from, to, color, glow = 0 }: Props) {
-  return <Cable color={color} glow={glow} points={wirePoints(from, to)} />;
+  const points = useMemo(() => wirePoints(from, to), [from, to]);
+  return <Cable color={color} glow={glow} points={points} />;
 }

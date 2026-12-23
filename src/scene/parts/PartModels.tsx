@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { BATTERY_BODY, resistorBands } from '../../model/components';
 import type { ComponentKind } from '../../model/components';
 import { BATTERY_MINUS, BATTERY_PLUS, MINUS_LEAD, PLUS_LEAD } from '../flowPaths';
+import { AcSource3D, Diode3D, Inductor3D, Switch3D, Transistor3D } from './MorePartModels';
 import { BAND_HEX } from './palette';
 import { Cable, Mat, Rod } from './shapes';
 
@@ -70,13 +71,19 @@ export function Led3D({ glow }: { glow: number }) {
         <sphereGeometry args={[1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
         <Mat color="#e0302a" roughness={0.2} opacity={0.85} emissive="#ff1500" emissiveIntensity={emissiveIntensity} />
       </mesh>
-      {/* The light a lit LED throws on the board and the parts around it */}
-      {glow > 0 && <pointLight position={[0.5, 5.2, 0]} color="#ff2a12" intensity={60 * glow} distance={14} />}
+      {/* The light a lit LED throws on the board and the parts around it. The lamp is always
+          there, at intensity 0 when the LED is off: adding or removing a lamp makes Three.js
+          rebuild every material, which would stutter when an LED blinks. */}
+      <pointLight position={[0.5, 5.2, 0]} color="#ff2a12" intensity={60 * glow} distance={14} />
     </group>
   );
 }
 
-export function Capacitor3D() {
+const CAN_BOTTOM = 0.6;
+const CAN_HEIGHT = 4.3;
+
+// charge is how full the capacitor is: 0 is empty, 1 is charged to the full voltage.
+export function Capacitor3D({ charge }: { charge: number }) {
   return (
     <group>
       <Rod from={[0, -0.5, 0]} to={[0, 0.6, 0]} radius={LEG_RADIUS} color={LEG} />
@@ -98,6 +105,15 @@ export function Capacitor3D() {
         <cylinderGeometry args={[1.27, 1.27, 4.3, 16, 1, true, Math.PI / 2 - 0.5, 1]} />
         <Mat color="#c9ced6" roughness={0.5} />
       </mesh>
+
+      {/* The charge: a glowing sleeve that rises around the can. Changing the scale of a
+          cylinder of height 1 is cheaper than building a new one for every height. */}
+      {charge > 0.005 && (
+        <mesh position={[0.5, CAN_BOTTOM + (CAN_HEIGHT * charge) / 2, 0]} scale={[1, CAN_HEIGHT * charge, 1]}>
+          <cylinderGeometry args={[1.32, 1.32, 1, 32, 1, true]} />
+          <Mat color="#2bb3a6" opacity={0.6} emissive="#2bb3a6" emissiveIntensity={0.7} />
+        </mesh>
+      )}
     </group>
   );
 }
@@ -140,18 +156,29 @@ type PartModelProps = {
   value: number | null;
   glow?: number; // only used by the LED
   heat?: number; // only used by the resistor
+  charge?: number; // only used by the capacitor
 };
 
 // Picks the right model for a part.
-export function PartModel({ kind, value, glow = 0, heat = 0 }: PartModelProps) {
+export function PartModel({ kind, value, glow = 0, heat = 0, charge = 0 }: PartModelProps) {
   switch (kind) {
     case 'resistor':
       return <Resistor3D ohms={value ?? 220} heat={heat} />;
     case 'led':
       return <Led3D glow={glow} />;
     case 'capacitor':
-      return <Capacitor3D />;
+      return <Capacitor3D charge={charge} />;
+    case 'inductor':
+      return <Inductor3D />;
+    case 'diode':
+      return <Diode3D />;
+    case 'transistor':
+      return <Transistor3D />;
+    case 'switch':
+      return <Switch3D position={value === 1 ? 1 : 0} />;
     case 'battery':
       return <Battery3D />;
+    case 'acSource':
+      return <AcSource3D />;
   }
 }

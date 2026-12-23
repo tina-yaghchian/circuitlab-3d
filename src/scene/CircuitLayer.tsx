@@ -49,6 +49,7 @@ type Props = {
   ghostWire: GhostWire | null;
   ledGlow: Map<string, number>; // LED id -> brightness from 0 to 1, for the LEDs that are lit
   resistorHeat: Map<string, number>; // resistor id -> heat from 0 to 1
+  capacitorCharge: Map<string, number>; // capacitor id -> how full it is, from 0 to 1
   wireLooks: Map<string, WireLook>; // wire id -> its look; a wire that is not in the map keeps its own color
   onPressComponent: (component: PlacedComponent, grabX: number, grabZ: number) => void;
   onPressWire: (wire: Wire) => void;
@@ -72,12 +73,14 @@ const ComponentView = memo(function ComponentView({
   board,
   glow,
   heat,
+  charge,
   onPress,
 }: {
   component: PlacedComponent;
   board: Breadboard;
   glow: number;
   heat: number;
+  charge: number;
   onPress: Props['onPressComponent'];
 }) {
   const hole = board.holeById.get(component.holeId)!;
@@ -92,7 +95,7 @@ const ComponentView = memo(function ComponentView({
   return (
     <group onPointerDown={handlePointerDown}>
       <Placed x={hole.x} z={hole.z} rotation={component.rotation}>
-        <PartModel kind={component.kind} value={component.value} glow={glow} heat={heat} />
+        <PartModel kind={component.kind} value={component.value} glow={glow} heat={heat} charge={charge} />
       </Placed>
     </group>
   );
@@ -142,6 +145,7 @@ export function CircuitLayer({
   ghostWire,
   ledGlow,
   resistorHeat,
+  capacitorCharge,
   wireLooks,
   onPressComponent,
   onPressWire,
@@ -167,6 +171,7 @@ export function CircuitLayer({
           board={board}
           glow={ledGlow.get(c.id) ?? 0}
           heat={resistorHeat.get(c.id) ?? 0}
+          charge={capacitorCharge.get(c.id) ?? 0}
           onPress={onPressComponent}
         />
       ))}

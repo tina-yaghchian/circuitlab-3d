@@ -25,7 +25,7 @@ export function wirePoints(from: { x: number; z: number }, to: { x: number; z: n
   ];
 }
 
-// The two snap terminals of the battery, and the leads from them to the pins.
+// The two terminals of a battery or AC source, and the leads from them to the pins.
 export const BATTERY_PLUS: Point = [-1.3, 1.6, BATTERY_BODY.maxDz + 0.8];
 export const BATTERY_MINUS: Point = [1.3, 1.6, BATTERY_BODY.maxDz + 0.8];
 export const PLUS_LEAD: Point[] = [BATTERY_PLUS, [BATTERY_PLUS[0] * 0.5, 2.2, -1.2], [0, 1.4, 0], [0, -0.5, 0]];
@@ -53,57 +53,75 @@ function placePoints(points: Point[], x: number, z: number, rotation: Rotation):
   });
 }
 
-// The routes through a part, each in the direction that a positive current flows.
-function partCurves(kind: ComponentKind, place: (points: Point[]) => Point[]): THREE.Curve<THREE.Vector3>[] {
+// The routes through a part. Each one starts at a leg, given by its number, and runs
+// into the part: the direction of a positive leg current.
+type PartRoute = { leg: number; curve: THREE.Curve<THREE.Vector3> };
+
+function partRoutes(kind: ComponentKind, place: (points: Point[]) => Point[]): PartRoute[] {
+  const straight = (leg: number, points: Point[]) => ({ leg, curve: straightCurve(place(points)) });
+  const upLeg = (leg: number, height: number) => straight(leg, [[leg, -0.5, 0], [leg, height, 0]]);
   switch (kind) {
     case 'resistor':
+    case 'inductor':
+    case 'diode':
       // up the first leg, through the body, down the second leg
-      return [straightCurve(place([[0, -0.5, 0], [0, 1, 0], [4, 1, 0], [4, -0.5, 0]]))];
+      return [straight(0, [[0, -0.5, 0], [0, 1, 0], [4, 1, 0], [4, -0.5, 0]])];
     case 'led':
       // up the anode, across inside the plastic, down the cathode
-      return [straightCurve(place([[0, -0.5, 0], [0, 1.6, 0], [1, 1.6, 0], [1, -0.5, 0]]))];
-    case 'battery':
-      // out of the + terminal to the first pin, and from the second pin back to the - terminal
-      return [smoothCurve(place(PLUS_LEAD)), smoothCurve(place([...MINUS_LEAD].reverse()))];
+      return [straight(0, [[0, -0.5, 0], [0, 1.6, 0], [1, 1.6, 0], [1, -0.5, 0]])];
     case 'capacitor':
-      // no current flows through a charged capacitor
-      return [];
+      // Nothing crosses the gap between the plates: what enters one leg fills one
+      // plate, while the same amount leaves the other plate through the other leg.
+      return [upLeg(0, 0.6), upLeg(1, 0.6)];
+    case 'transistor':
+      return [upLeg(0, 1.6), upLeg(1, 1.6), upLeg(2, 1.6)];
+    case 'switch':
+      return [upLeg(0, 0.4), upLeg(1, 0.4), upLeg(2, 0.4)];
+    case 'battery':
+    case 'acSource':
+      // from each pin along its lead to the terminal
+      return [PLUS_LEAD, MINUS_LEAD].map((lead, leg) => ({ leg, curve: smoothCurve(place([...lead].reverse())) }));
   }
 }
 
-// One route with the current through it.
-export type Flow = {
+// A route on the board. It only depends on where things are, not on the current.
+export type Route = {
   key: string;
+  itemId: string; // the wire or part it belongs to
+  leg: number | null; // for a part: which leg current this route shows
   curve: THREE.Curve<THREE.Vector3>;
   length: number; // in pitches
+};
+
+export function circuitRoutes(board: Breadboard, circuit: Circuit): Route[] {
+  const wires = circuit.wires.map((wire) => {
+    const curve = smoothCurve(wirePoints(board.holeById.get(wire.from)!, board.holeById.get(wire.to)!));
+    return { key: wire.id, itemId: wire.id, leg: null, curve, length: curve.getLength() };
+  });
+  const parts = circuit.components.flatMap(({ id, kind, holeId, rotation }) => {
+    const hole = board.holeById.get(holeId)!;
+    const place = (points: Point[]) => placePoints(points, hole.x, hole.z, rotation);
+    return partRoutes(kind, place).map(({ leg, curve }) => ({
+      key: `${id}-${leg}`,
+      itemId: id,
+      leg,
+      curve,
+      length: curve.getLength(),
+    }));
+  });
+  return [...wires, ...parts];
+}
+
+// A route with the current through it.
+export type Flow = Route & {
   current: number; // amps; negative means against the direction of the curve
 };
 
-// Every route in the circuit that carries current.
-export function circuitFlows(
-  board: Breadboard,
-  circuit: Circuit,
-  parts: PartReading[],
-  wires: Map<string, WireReading>,
-): Flow[] {
-  const flows: Flow[] = [];
-  const add = (key: string, curve: THREE.Curve<THREE.Vector3>, current: number) => {
-    flows.push({ key, curve, length: curve.getLength(), current });
-  };
-
-  for (const wire of circuit.wires) {
-    const current = wires.get(wire.id)?.current ?? 0;
-    const from = board.holeById.get(wire.from)!;
-    const to = board.holeById.get(wire.to)!;
-    add(wire.id, smoothCurve(wirePoints(from, to)), current);
-  }
-
-  const readingById = new Map(parts.map((p) => [p.id, p]));
-  for (const component of circuit.components) {
-    const current = readingById.get(component.id)?.current ?? 0;
-    const hole = board.holeById.get(component.holeId)!;
-    const place = (points: Point[]) => placePoints(points, hole.x, hole.z, component.rotation);
-    partCurves(component.kind, place).forEach((curve, i) => add(`${component.id}-${i}`, curve, current));
-  }
-  return flows;
+export function circuitFlows(routes: Route[], parts: PartReading[], wires: Map<string, WireReading>): Flow[] {
+  const partById = new Map(parts.map((p) => [p.id, p]));
+  return routes.map((route) => {
+    const current =
+      route.leg === null ? wires.get(route.itemId)?.current : partById.get(route.itemId)?.legCurrents[route.leg];
+    return { ...route, current: current ?? 0 };
+  });
 }

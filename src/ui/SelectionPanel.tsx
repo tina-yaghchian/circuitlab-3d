@@ -14,6 +14,8 @@ type Props = {
   onRotate: () => void;
   onDelete: () => void;
   onValueChange: (value: number) => void;
+  onFrequencyChange: (frequency: number) => void;
+  onFlipSwitch: () => void;
   onWireColorChange: (color: WireColor) => void;
 };
 
@@ -25,6 +27,8 @@ export function SelectionPanel({
   onRotate,
   onDelete,
   onValueChange,
+  onFrequencyChange,
+  onFlipSwitch,
   onWireColorChange,
 }: Props) {
   const component = circuit.components.find((c) => c.id === selectedId);
@@ -41,7 +45,7 @@ export function SelectionPanel({
           <dd>{def.label}</dd>
           {def.values.length > 0 && component.value !== null && (
             <>
-              <dt>Value</dt>
+              <dt>{component.kind === 'acSource' ? 'Peak voltage' : 'Value'}</dt>
               <dd>
                 <select value={component.value} onChange={(e) => onValueChange(Number(e.target.value))}>
                   {def.values.map((v) => (
@@ -53,6 +57,26 @@ export function SelectionPanel({
               </dd>
             </>
           )}
+          {def.frequencies && (
+            <>
+              <dt>Frequency</dt>
+              <dd>
+                <select value={component.frequency} onChange={(e) => onFrequencyChange(Number(e.target.value))}>
+                  {def.frequencies.map((f) => (
+                    <option key={f} value={f}>
+                      {formatValue(f, 'Hz')}
+                    </option>
+                  ))}
+                </select>
+              </dd>
+            </>
+          )}
+          {component.kind === 'switch' && (
+            <>
+              <dt>Position</dt>
+              <dd>common to {component.value === 0 ? 'a' : 'b'}</dd>
+            </>
+          )}
           <dt>Legs</dt>
           {def.pins.map((pin, i) => (
             <dd key={pin.name}>
@@ -61,6 +85,9 @@ export function SelectionPanel({
           ))}
         </dl>
         <div className="actions">
+          {component.kind === 'switch' && (
+            <button type="button" onClick={onFlipSwitch}>Flip (S)</button>
+          )}
           <button type="button" onClick={onRotate}>Rotate (R)</button>
           <button type="button" onClick={onDelete}>Delete (Del)</button>
         </div>
@@ -77,7 +104,7 @@ export function SelectionPanel({
           <dd>
             {wire.from} to {wire.to}
           </dd>
-            {wireReading && (
+          {wireReading && (
             <>
               <dt>Voltage</dt>
               <dd>{wireReading.voltage === null ? '-' : formatReading(wireReading.voltage, 'V')}</dd>
