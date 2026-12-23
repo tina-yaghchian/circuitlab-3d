@@ -1,6 +1,7 @@
 // Turns electrical quantities into numbers for the picture: how fast, how bright,
 // how hot. The rules live here, away from the 3D code, so they can be tested and
 // every effect on screen can be traced back to a calculated value.
+import type { PlacedComponent } from './circuit';
 import { LED_MAX_CURRENT, RESISTOR_MAX_POWER } from './simulate';
 
 // Currents below a microamp are rounding noise: no movement and no glow.
@@ -38,9 +39,21 @@ export function heatLevel(watts: number): number {
 }
 
 // The lowest and highest voltage in the circuit: the two ends of the color scale.
-export function voltageRange(netVoltages: Map<string, number>): { low: number; high: number } {
-  const volts = [...netVoltages.values()];
-  return { low: Math.min(0, ...volts), high: Math.max(0, ...volts) };
+// An AC source counts with both its peaks, also at the moments when it is near zero.
+// Otherwise the scale, and with it every color, would swing along with the source.
+export function voltageRange(
+  netVoltages: Map<string, number>,
+  components: PlacedComponent[] = [],
+): { low: number; high: number } {
+  const peaks = components.filter((c) => c.kind === 'acSource').flatMap((c) => [c.value!, -c.value!]);
+  const volts = [0, ...netVoltages.values(), ...peaks];
+  return { low: Math.min(...volts), high: Math.max(...volts) };
+}
+
+// How full a capacitor looks, from 0 to 1, compared with the whole voltage range.
+export function chargeLevel(volts: number, range: { low: number; high: number }): number {
+  if (range.high === range.low) return 0;
+  return Math.min(Math.abs(volts) / (range.high - range.low), 1);
 }
 
 // Where a voltage sits between low and high: 0 is the lowest, 1 the highest.

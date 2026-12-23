@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { flowSpeed, heatLevel, voltageFraction, voltageRange, wireGlow } from './effects';
+import type { PlacedComponent } from './circuit';
+import { chargeLevel, flowSpeed, heatLevel, voltageFraction, voltageRange, wireGlow } from './effects';
 
 describe('flowSpeed', () => {
   it('stands still without current', () => {
@@ -45,5 +46,15 @@ describe('voltage scale', () => {
     const range = voltageRange(new Map([['N1', 9], ['N2', 0], ['N3', -3]]));
     expect(range).toEqual({ low: -3, high: 9 });
     expect(voltageFraction(0, range)).toBeCloseTo(0.25);
+  });
+
+  it('stays the same while an AC source swings', () => {
+    const source: PlacedComponent = { id: 'V1', kind: 'acSource', holeId: 'T+5', rotation: 0, value: 5, frequency: 1 };
+    expect(voltageRange(new Map([['N1', 0.2], ['N2', 0]]), [source])).toEqual({ low: -5, high: 5 });
+  });
+
+  it('shows how full a capacitor is, whichever way around it is charged', () => {
+    expect(chargeLevel(4.5, { low: 0, high: 9 })).toBeCloseTo(0.5);
+    expect(chargeLevel(-4.5, { low: 0, high: 9 })).toBeCloseTo(0.5);
   });
 });

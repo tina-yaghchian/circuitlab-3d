@@ -79,7 +79,7 @@ export function wireReadings(
   for (const net of nets) {
     for (const pin of net.pins) netOfPin.set(pin, net.name);
   }
-  const currentOfPart = new Map(parts.map((p) => [p.id, p.current ?? 0]));
+const readingById = new Map(parts.map((p) => [p.id, p]));
 
   const entering = new Map<string, number>(); // strip -> amps entering it from the legs in it
   const voltageOfGroup = new Map<string, number>(); // root strip -> volts
@@ -87,13 +87,11 @@ export function wireReadings(
   for (const component of circuit.components) {
     const holes = componentHoles(board, component.kind, component.holeId, component.rotation);
     const pins = COMPONENT_DEFS[component.kind].pins;
-    const current = currentOfPart.get(component.id) ?? 0;
-    // A part takes its current out of the strip of its first leg and pushes it into the
-    // strip of its second leg. A battery does the opposite: it pushes current out of +.
-    const intoFirst = component.kind === 'battery' ? current : -current;
+    const legCurrents = readingById.get(component.id)?.legCurrents;
     holes.forEach((hole, i) => {
       if (!hole) return;
-      const amps = i === 0 ? intoFirst : -intoFirst;
+      // What flows into the part leaves the strip, so it counts as negative.
+      const amps = -(legCurrents?.[i] ?? 0);
       entering.set(hole.netId, (entering.get(hole.netId) ?? 0) + amps);
       const volts = netVoltages.get(netOfPin.get(`${component.id}.${pins[i].name}`) ?? '');
       if (volts !== undefined) voltageOfGroup.set(groups.find(hole.netId), volts);
